@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ViRit Marketplace Demo — live backend, fake data</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}
+main{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:28px} .sub{color:#94a3b8}
+.card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:16px;margin:14px 0}
+button{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;font-size:15px}
+button:disabled{opacity:.5} .track{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.pill{border:1px solid #475569;border-radius:999px;padding:4px 12px;color:#94a3b8}
+.pill.done{background:#14532d;color:#bbf7d0;border-color:#22c55e}
+pre{background:#020617;border-radius:8px;padding:12px;overflow:auto;font-size:13px;white-space:pre-wrap}
+.err{color:#fca5a5}.ok{color:#86efac} a{color:#93c5fd}
+</style></head><body><main>
+<h1>Marketplace + Loyalty, live on ViRit</h1>
+<p class="sub">Multi-vendor marketplace with game/loyalty — Medusa, InvenTree, Nakama, OpenSkill on the shelf, money in integer cents, one ViRit stack, 22 components, 9 tables, 8 guarded flows. Fake data only. Try checking out the last unit twice, or returning the same order twice: the state machine refuses.</p>
+<div class="track" id="track"></div>
+<button id="runAll">Run the full journey</button> <button id="reset">New run</button>
+<div id="steps"></div>
+<p class="sub">Backend: ViRit stack prog-04-marketplace-loyalty. Findings: <a href="https://github.com/jumbledconceptsllc/virit-prog04-marketplace-loyalty/blob/main/findings.md">full findings report</a>.</p>
+</main><script>
+const CLIENT_KEY="vk_client_DGgC2JgBdbcyMjp4pRTjV4-mQ2qPE7Ro", STACK="stk_mvcni4gmozcm";
+const tag="qzx"+Math.random().toString(36).slice(2,7);
+const code={ven:"VEN-"+tag.toUpperCase(),prod:"PRD-"+tag.toUpperCase(),ord:"ORD-"+tag.toUpperCase(),
+            ret:"RET-"+tag.toUpperCase(),game:"GAME-"+tag.toUpperCase(),buyer:"BUYER-"+tag.toUpperCase()};
+const today=new Date().toISOString().slice(0,10);
+const STEPS=[
+ {flow:"mkOnboardVendor",label:"1 · Onboard vendor",pill:"Vendor active",input:()=>({code:code.ven,name:"Fake Goods "+tag})},
+ {flow:"mkListProduct",label:"2 · List product (stock 1, $19.99)",pill:"Listed",input:()=>({code:code.prod,vendorCode:code.ven,title:"Fake widget "+tag,priceCents:1999,stock:1})},
+ {flow:"mkCheckout",label:"3 · Checkout last unit",pill:"Paid",input:()=>({code:code.ord,productCode:code.prod,buyer:code.buyer,qty:1,expectedStock:1,orderDate:today})},
+ {flow:"mkCheckout",label:"4 · Checkout again (must fail — sold out)",pill:null,input:()=>({code:code.ord+"B",productCode:code.prod,buyer:code.buyer,qty:1,expectedStock:1,orderDate:today})},
+ {flow:"mkLoyalty",label:"5 · Redeem 10 loyalty points",pill:"Points redeemed",input:()=>({buyer:code.buyer,points:10,expectedPoints:10,newPoints:0})},
+ {flow:"mkGameMatch",label:"6 · Record game win",pill:"Game recorded",input:()=>({code:code.game,buyer:code.buyer,opponent:"OPP-"+tag.toUpperCase(),result:"win"})},
+ {flow:"mkReturn",label:"7 · Return order (restock once)",pill:"Returned",input:()=>({code:code.ret,orderCode:code.ord,approvedBy:"SUPPORT-1",expectedStock:0,newStock:1})},
+ {flow:"mkReturn",label:"8 · Return again (must fail)",pill:null,input:()=>({code:code.ret+"B",orderCode:code.ord,approvedBy:"SUPPORT-1",expectedStock:1,newStock:2})},
+ {flow:"mkInvoiceExport",label:"9 · Invoice export PDF",pill:"Exported",input:()=>({orderCode:code.ord,auditor:"SUPPORT-1",query:tag})},
+ {flow:"mkSearch",label:"10 · Search marketplace index",pill:"Found",input:()=>({query:tag})},
+];
+const track=document.getElementById("track"),stepsEl=document.getElementById("steps");
+STEPS.filter(s=>s.pill).forEach(s=>{const p=document.createElement("span");p.className="pill";p.textContent=s.pill;p.id="pill-"+s.pill;track.appendChild(p)});
+STEPS.forEach((s,i)=>{const d=document.createElement("div");d.className="card";
+ d.innerHTML=`<strong>${s.label}</strong> <span class="sub">${s.flow}</span><br><br><button data-i="${i}">Run</button><pre id="out-${i}">not run yet</pre>`;
+ stepsEl.appendChild(d)});
+async function run(i){const s=STEPS[i],out=document.getElementById("out-"+i),t0=performance.now();
+ out.textContent="running…";
+ try{const r=await fetch("https://virit.wesolvdit.com/api/x/stack.runFlow",{method:"POST",
+  headers:{"Authorization":"Bearer "+CLIENT_KEY,"Content-Type":"application/json"},
+  body:JSON.stringify({stackId:STACK,flow:s.flow,input:s.input()})});
+  const b=await r.json(),ms=Math.round(performance.now()-t0);
+  if(r.ok){out.innerHTML=`<span class="ok">✓ ${s.flow} · HTTP ${r.status} · ${ms} ms</span>\n`+JSON.stringify(b.result?.result??b.result,null,2).slice(0,1200);
+   if(s.pill)document.getElementById("pill-"+s.pill).classList.add("done");}
+  else out.innerHTML=`<span class="err">✗ ${s.flow} · HTTP ${r.status} · ${ms} ms — ${b.error?.message||"error"}</span>`;
+ }catch(e){out.innerHTML=`<span class="err">Couldn't reach ViRit: ${e.message}</span>`}}
+document.querySelectorAll("button[data-i]").forEach(b=>b.onclick=()=>run(+b.dataset.i));
+document.getElementById("runAll").onclick=async()=>{for(let i=0;i<STEPS.length;i++)await run(i)};
+document.getElementById("reset").onclick=()=>location.reload();
+</script></body></html>
